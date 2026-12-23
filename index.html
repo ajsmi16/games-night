@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Games night</title>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#14322a"><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#14322a;--paper:#fbf4e4;--accent:#a8432b;color-scheme:light}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{background:var(--paper);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif}
+#home,#view{height:100dvh;display:flex;flex-direction:column}
+.pad{padding:14px max(16px,calc(50% - 260px))}
+h1{font:800 30px/1.1 'Bricolage Grotesque',sans-serif;margin:0 0 10px}
+h2{font:700 13px Figtree,sans-serif;color:var(--accent);margin:12px 0 6px}
+input[type=search]{width:100%;min-height:46px;border:2px solid var(--ink);border-radius:12px;padding:6px 12px;font:inherit;background:#fff}
+#list{flex:1;overflow-y:auto;padding-top:0}
+.game{display:flex;align-items:center;gap:8px;background:#fff;border:2px solid var(--ink);border-radius:14px;padding:8px;margin-bottom:8px}
+.icon{width:48px;height:48px;border-radius:10px;overflow:hidden;flex:none;display:grid;place-items:center;background:var(--ink);color:#fff;font:800 24px 'Bricolage Grotesque',sans-serif}
+.icon img,.icon svg{width:100%;height:100%;object-fit:cover;display:block}
+.name{flex:1;min-width:0;font:700 17px 'Bricolage Grotesque',sans-serif;overflow-wrap:anywhere}
+button,.file{font:700 14px Figtree,sans-serif;min-height:44px;border:1.5px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink);padding:0 10px;cursor:pointer}
+button:disabled{opacity:.3}
+.go{background:var(--ink);color:#fff}
+.star{border:0;font-size:22px;padding:0;width:34px;flex:none;color:var(--accent);background:none}
+.file{display:flex;align-items:center;justify-content:center;background:var(--accent);border:0;color:#fff;font-size:16px;min-height:52px;position:relative}
+.file input{position:absolute;inset:0;opacity:0;width:100%}
+#msg{font-size:14px;margin:0 0 8px}#msg:empty{display:none}
+.remove{display:block;margin:-4px 0 10px auto;border:0;background:none;text-decoration:underline;font-weight:400}
+.bar{display:flex;align-items:center;gap:10px;padding:6px 10px;background:var(--ink);color:#fff}
+.bar button{min-height:40px}.bar b{font:700 17px 'Bricolage Grotesque',sans-serif}
+iframe{flex:1;border:0;width:100%;min-height:0}
+.row{display:flex;gap:8px}.row>*{flex:1}
+#make{height:100dvh;overflow-y:auto}#make input,#make textarea{width:100%;border:2px solid var(--ink);border-radius:12px;padding:8px 12px;font:inherit;background:#fff}
+#make textarea{font-size:13px;height:170px}#make a.file{text-decoration:none;margin-bottom:8px}#make button{margin-bottom:8px;width:100%}
+.game{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.game.drag{box-shadow:0 8px 20px #0005;transform:scale(1.03);background:#fdeee6}
+#hint{font-size:13px;color:#5a5348;margin:0 0 8px}
+</style></head><body>
+<div id="home"><div class="pad"><h1>Games night</h1><input type="search" id="q" placeholder="Search the game cupboard" aria-label="Search the game cupboard"></div>
+<div id="list" class="pad"></div>
+<div class="pad"><p id="msg" role="status"></p><div class="row"><button type="button" class="file" id="new">＋ New game</button><label class="file">Import file<input type="file" id="file" accept=".html,.htm,text/html" multiple></label></div></div></div>
+<div id="make" class="pad" hidden><button type="button" id="mback">‹ Cupboard</button><h1>New game</h1>
+<p>1. Name the game.</p><input id="gname" placeholder="Name on the box" aria-label="Game name" maxlength="40">
+<p>2. Open Claude, attach photos of the box front, board and rulebook pages, then send.</p>
+<a class="file" id="openc" target="_blank" rel="noopener">Open Claude</a>
+<button type="button" id="copy">Copy the prompt instead</button>
+<p>3. Download the two files Claude makes, come back here and tap <b>Import file</b>.</p>
+<textarea id="prompt" readonly aria-label="Prompt for Claude"></textarea></div>
+<div id="view" hidden><div class="bar"><button id="back">‹ Cupboard</button><b id="title"></b></div></div>
+<script>
+const BUILTIN=[], ICONS={};
+const $=i=>document.getElementById(i);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+let imports=load('gn-imports',[]), favs=load('gn-favs',[]);
+const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
+function games(){const out=BUILTIN.map(g=>({...g,builtin:true}));
+  imports.forEach(i=>{let g=out.find(x=>same(x.name,i.name));if(!g){g={name:i.name};out.push(g)}g[i.kind]=i.html;g.imported=true});
+  const order=load('gn-order',[]),at=g=>{const k=order.indexOf(g.name);return k<0?order.length:k};return out.sort((a,b)=>at(a)-at(b))}
+const el=(t,p={},...k)=>{const n=Object.assign(document.createElement(t),p);n.append(...k);return n};
+function draw(){const list=$('list'),q=$('q').value.trim().toLowerCase();list.replaceChildren();
+  const all=games().filter(g=>g.name.toLowerCase().includes(q));
+  const top=all.filter(g=>favs.includes(g.name)),rest=all.filter(g=>!favs.includes(g.name));
+  const row=g=>{const icon=el('span',{className:'icon'});if(ICONS[g.name])icon.innerHTML=ICONS[g.name];else icon.textContent=g.name[0].toUpperCase();
+    const fav=favs.includes(g.name);
+    const card=el('div',{className:'game'},icon,el('span',{className:'name',textContent:g.name}),
+      el('button',{type:'button',className:'star',textContent:fav?'★':'☆',ariaLabel:(fav?'Remove favourite ':'Add favourite ')+g.name,onclick:()=>{favs=fav?favs.filter(x=>x!==g.name):[...favs,g.name];store('gn-favs',favs);draw()}}),
+      el('button',{type:'button',textContent:'Rules',disabled:!g.guide,onclick:()=>open_(g,'guide')}),
+      el('button',{type:'button',className:'go',textContent:'Score',disabled:!g.score,onclick:()=>open_(g,'score')}));
+    card.dataset.name=g.name;card.dataset.group=fav?'f':'r';if(!q)hold(card);list.append(card);
+    if(g.imported){const b=el('button',{type:'button',className:'remove',textContent:'Remove imported '+g.name});let armed=false;
+      b.onclick=()=>{if(!armed){armed=true;b.textContent='Tap again to remove '+g.name;return}imports=imports.filter(i=>!same(i.name,g.name));store('gn-imports',imports);$('msg').textContent='';draw()};list.append(b)}};
+  if(!q&&all.length>1)list.append(el('p',{id:'hint',textContent:'Press and hold a game to move it.'}));
+  if(top.length){list.append(el('h2',{textContent:'Favourites'}));top.forEach(row);if(rest.length)list.append(el('h2',{textContent:'All games'}))}
+  rest.forEach(row);
+  if(!all.length)list.append(el('p',{textContent:q?'No games match that search.':'Your cupboard is empty. Tap Import file to add a game, or New game to make one.'}))}
+let drag=null;
+function hold(card){let t,x,y;const cancel=()=>clearTimeout(t);
+  card.addEventListener('pointerdown',e=>{if(e.target.closest('button')||drag||e.button)return;x=e.clientX;y=e.clientY;
+    t=setTimeout(()=>{drag=card;card.classList.add('drag');navigator.vibrate?.(30)},450)});
+  card.addEventListener('pointermove',e=>{if(!drag&&Math.hypot(e.clientX-x,e.clientY-y)>10)cancel()});
+  ['pointerup','pointercancel','pointerleave'].forEach(n=>card.addEventListener(n,cancel));
+  card.addEventListener('contextmenu',e=>e.preventDefault())}
+function move(y){if(!drag)return;const l=$('list'),b=l.getBoundingClientRect();
+  if(y<b.top+40)l.scrollTop-=10;else if(y>b.bottom-40)l.scrollTop+=10;
+  const peers=[...l.querySelectorAll('.game')].filter(c=>c!==drag&&c.dataset.group===drag.dataset.group);
+  for(const c of peers){const r=c.getBoundingClientRect(),mid=r.top+r.height/2,above=drag.compareDocumentPosition(c)&Node.DOCUMENT_POSITION_PRECEDING;
+    if(above&&y<mid){c.before(drag);break}if(!above&&y>mid)c.after(drag)}}
+function drop(){if(!drag)return;const shown=[...$('list').querySelectorAll('.game')].map(c=>c.dataset.name);store('gn-order',shown);drag=null;draw()}
+document.addEventListener('touchmove',e=>{if(drag){e.preventDefault();move(e.touches[0].clientY)}},{passive:false});
+document.addEventListener('mousemove',e=>move(e.clientY));
+['touchend','touchcancel','mouseup'].forEach(n=>document.addEventListener(n,drop));
+function open_(g,kind){$('view').querySelector('iframe')?.remove();
+  const f=el('iframe',{title:g.name+(kind==='guide'?' rules':' scorecard')});f.srcdoc=g[kind];
+  history.pushState({s:1},'');$('view').append(f);$('title').textContent=g.name+(kind==='guide'?' · Rules':' · Score');$('home').hidden=true;$('view').hidden=false}
+const home=()=>{$('view').querySelector('iframe')?.remove();$('view').hidden=true;$('make').hidden=true;$('home').hidden=false};
+addEventListener('popstate',home);
+$('back').onclick=()=>history.back();
+$('q').oninput=draw;
+$('file').onchange=async e=>{const done=[],bad=[];
+  for(const file of e.target.files){
+    let html='';try{html=await file.text()}catch(x){}
+    const title=(new DOMParser().parseFromString(html,'text/html').title||'').trim();
+    let m,kind,name;
+    if(m=title.match(/^how to play\s+(.+)$/i)){kind='guide';name=m[1]}else if(m=title.match(/^(.+?)\s+scorecard$/i)){kind='score';name=m[1]}
+    else{bad.push(file.name+' isn’t a guide or scorecard.');continue}
+    const known=games().find(g=>same(g.name,name));if(known)name=known.name;
+    const next=[...imports.filter(i=>!(same(i.name,name)&&i.kind===kind)),{name,kind,html}];
+    if(!store('gn-imports',next)){bad.push('Couldn’t save '+file.name+' on this phone.');continue}
+    imports=next;done.push(name+(kind==='guide'?' rules':' scorecard'))}
+  e.target.value='';$('q').value='';
+  $('msg').textContent=[done.length?'Imported: '+done.join(', ')+'.':'',...bad].join(' ').trim();draw()};
+const prompt_=n=>`I want to add the board game "${n}" to my Games night app. I'm attaching photos of the box front, board and rulebook pages. If I haven't attached them yet, ask me for them first.
+
+Make two separate, self-contained, mobile-friendly HTML files that I can download.
+
+File 1: "How to play ${n}.html", with <title>How to play ${n}</title>.
+- A gameplay guide for new players: the story first (one picture, a few lines), then setup, key pieces (labelled), turn actions, round and game end, and scoring.
+- Swipeable one-step screens plus a quick reference. "Tap for more" for extra detail.
+- Simple pictures and animations over words; movement only to show an action.
+- Colours, fonts and original art in the style of the game's box, without copying its artwork.
+
+File 2: "${n} scorecard.html", with <title>${n} scorecard</title>.
+- One phone keeps score: big tap targets, minimal typing, automatic totals, winner and tie-breakers.
+- Scoring categories that fit this game, each with a short "how is this scored?" tip. If the game tracks score on the board, record only the final result.
+- Any score editable, a back button from final scores, everything saved as you go in localStorage (key unique to this game).
+- Game history with date and time; delete only after confirming.
+
+Use only rules shown in my photos or that you can verify, and tell me anything you're unsure of so I can check it.`;
+function fill(){const p=prompt_($('gname').value.trim()||'[game name]');$('prompt').value=p;$('openc').href='https://claude.ai/new?q='+encodeURIComponent(p);$('copy').textContent='Copy the prompt instead'}
+$('new').onclick=()=>{history.pushState({s:1},'');fill();$('home').hidden=true;$('make').hidden=false};
+$('mback').onclick=()=>history.back();
+$('gname').oninput=fill;
+$('copy').onclick=async()=>{let ok=false;try{await navigator.clipboard.writeText($('prompt').value);ok=true}catch(e){$('prompt').select();try{ok=document.execCommand('copy')}catch(x){}}
+  $('copy').textContent=ok?'Copied':'Press and hold the text below to copy'};
+draw();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+navigator.storage?.persist?.();
+</script></body></html>
