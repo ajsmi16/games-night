@@ -57,10 +57,24 @@ function games(){const out=BUILTIN.map(g=>({...g,builtin:true}));
   imports.forEach(i=>{let g=out.find(x=>same(x.name,i.name));if(!g){g={name:i.name};out.push(g)}g[i.kind]=i.html;g.imported=true});
   const order=load('gn-order',[]),at=g=>{const k=order.indexOf(g.name);return k<0?order.length:k};return out.sort((a,b)=>at(a)-at(b))}
 const el=(t,p={},...k)=>{const n=Object.assign(document.createElement(t),p);n.append(...k);return n};
+// Tile picture: taken from the imported files themselves (shown as a static image).
+const iconCache=new Map();
+function iconFrom(g){const key=g.name+'|'+(g.guide||'').length+'|'+(g.score||'').length;if(iconCache.has(key))return iconCache.get(key);
+  const parse=h=>{if(!h)return null;const d=new DOMParser().parseFromString(h,'text/html');return{d,roots:[d,...[...d.querySelectorAll('template')].map(t=>t.content)]}};
+  const gd=parse(g.guide),sc=parse(g.score);
+  const find=(docs,sel)=>{for(const p of docs)if(p)for(const r of p.roots){const n=r.querySelector(sel);if(n)return{n,d:p.d}}};
+  let src='';
+  const pic=find([sc,gd],'link[rel="icon"][href^="data:image/"]')||find([sc,gd],'img[src^="data:image/"]');
+  if(pic)src=pic.n.getAttribute(pic.n.tagName==='IMG'?'src':'href');
+  else{const art=find([gd,sc],'svg[role="img"][viewBox]');
+    if(art){const svg=art.n.cloneNode(true);svg.setAttribute('xmlns','http://www.w3.org/2000/svg');svg.setAttribute('width','200');svg.setAttribute('height','200');svg.setAttribute('preserveAspectRatio','xMidYMid slice');
+      const defs=art.d.createElementNS('http://www.w3.org/2000/svg','defs');art.d.querySelectorAll('symbol').forEach(x=>{if(!svg.contains(x))defs.append(x.cloneNode(true))});svg.prepend(defs);
+      src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg))}}
+  iconCache.set(key,src);return src}
 function draw(){const list=$('list'),q=$('q').value.trim().toLowerCase();list.replaceChildren();
   const all=games().filter(g=>g.name.toLowerCase().includes(q));
   const top=all.filter(g=>favs.includes(g.name)),rest=all.filter(g=>!favs.includes(g.name));
-  const row=g=>{const icon=el('span',{className:'icon'});if(ICONS[g.name])icon.innerHTML=ICONS[g.name];else icon.textContent=g.name[0].toUpperCase();
+  const row=g=>{const icon=el('span',{className:'icon'});const src=iconFrom(g),letter=g.name[0].toUpperCase();if(src){const im=el('img',{alt:'',src,draggable:false});im.onerror=()=>icon.textContent=letter;icon.append(im)}else icon.textContent=letter;
     const fav=favs.includes(g.name);
     const card=el('div',{className:'game'},icon,el('span',{className:'name',textContent:g.name}),
       el('button',{type:'button',className:'star',textContent:fav?'★':'☆',ariaLabel:(fav?'Remove favourite ':'Add favourite ')+g.name,onclick:()=>{favs=fav?favs.filter(x=>x!==g.name):[...favs,g.name];store('gn-favs',favs);draw()}}),
@@ -112,6 +126,7 @@ $('file').onchange=async e=>{const done=[],bad=[];
 const prompt_=n=>`I want to add the board game "${n}" to my Games night app. I'm attaching photos of the box front, board and rulebook pages. If I haven't attached them yet, ask me for them first.
 
 Make two separate, self-contained, mobile-friendly HTML files that I can download.
+In both, include <link rel="icon" href="data:image/svg+xml,..."> holding a simple square picture, in the game's style, for its tile in my app.
 
 File 1: "How to play ${n}.html", with <title>How to play ${n}</title>.
 - A gameplay guide for new players: the story first (one picture, a few lines), then setup, key pieces (labelled), turn actions, round and game end, and scoring.
